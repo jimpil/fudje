@@ -1,11 +1,10 @@
 (ns fudje.runner
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
-            [clojure.string :as str]
-            [clojure.tools.namespace.dir :as tns-dir]
-            [clojure.tools.namespace.track :as tns-track]
+            [clojure.spec.alpha :as s]
             [clojure.test :as t]
-            [clojure.spec.alpha :as s])
+            [clojure.tools.namespace.dir :as tns-dir]
+            [clojure.tools.namespace.track :as tns-track])
   (:gen-class)
   (:import [java.io PushbackReader]))
 
