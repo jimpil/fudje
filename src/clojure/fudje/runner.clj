@@ -1,51 +1,54 @@
 (ns fudje.runner
-  (:require [clojure.test :as ctest]
+  (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
-            [clojure.set :as set]
             [clojure.string :as str]
-            [clojure.tools.cli :as cli]
             [clojure.tools.namespace.dir :as tns-dir]
-            [clojure.tools.namespace.track :as tns-track])
-  (:gen-class))
+            [clojure.tools.namespace.track :as tns-track]
+            [clojure.test :as t]
+            [clojure.spec.alpha :as s])
+  (:gen-class)
+  (:import [java.io PushbackReader]))
 
-(def default-focus-meta :focus)
-(def default-skip-meta  :skip)
+(def default-focus-keys #{:focus})
+(def default-skip-keys #{:skip})
 (def fail-fast-types  #{:error :fail})
+(def default-test-paths ["test"])
 (def has-test-meta?   (comp :test meta))
-(defn comma-split   [s] (str/split s #","))
 (defn absolute-file [s] (-> s io/file .getAbsoluteFile))
 
-(defn find-focus-nss
-  [focus-meta-kw nss-syms]
-  (filter
-    #(-> % find-ns meta focus-meta-kw)
-    nss-syms))
+(defn- in-meta? [ks obj]
+  (->> obj meta keys (some (partial contains? ks))))
 
-(defn find-skip-nss
-  [skip-meta-kw nss-syms]
+(defn- filter-namespaces [key-set syms]
   (filter
-    #(-> % find-ns meta skip-meta-kw)
-    nss-syms))
+    (comp
+      (partial in-meta? key-set)
+      find-ns)
+    syms))
 
-(defn- focused-vars
-  [focus-meta]
+(defn- focused-vars [focus-set]
   (->> (all-ns)
        (mapcat (comp vals ns-publics))
-       (filter (comp focus-meta meta))))
+       (filter (comp focus-set meta))))
 
 (defn- strip-ns!
-  [ns-sym {:keys [focus-meta skip-meta]
-           :or {focus-meta default-focus-meta
-                skip-meta  default-skip-meta}}]
-  ;(require ns-sym :reload)
-  (let [publics    (ns-publics ns-sym)
-        test-vars  (filter has-test-meta? (vals publics))
-        focus-vars (filter (comp focus-meta meta) test-vars)
+  [ns-sym {:fudje.runner/keys [focus-meta skip-meta var-focus var-skip]
+           :or {focus-meta default-focus-keys
+                skip-meta  default-skip-keys}}]
+  (let [test-vars  (->> ns-sym
+                        ns-publics
+                        vals
+                        (filter has-test-meta?))
+        focus-vars (or (some->> (not-empty var-focus)
+                                (keep resolve))
+                       (filter (partial in-meta? focus-meta) test-vars))
         skip-vars  (if (seq focus-vars)
                      (remove (set focus-vars) test-vars)
-                     (filter (comp skip-meta meta) test-vars))]
+                     (or (some->> (not-empty var-skip)
+                                  (keep resolve))
+                         (filter (partial in-meta? skip-meta) test-vars)))]
     (doseq [sv skip-vars]
-      (println "Skipping Var:" sv)
+      (println "-Skipping Var:" sv)
       (->> sv
            meta
            :name
@@ -55,9 +58,10 @@
 (defn- run-tests
   "Essentially a wrapper around `clojure.test/run-tests`,
    which respects all the supported options."
-  [{:keys [paths fail-fast ns-focus ns-skip focus-meta skip-meta]
-    :or {focus-meta default-focus-meta
-         skip-meta  default-skip-meta}
+  [{::keys [focus-meta skip-meta paths fail-fast? ns-focus ns-skip var-focus var-skip]
+    :or {paths      default-test-paths
+         focus-meta default-focus-keys
+         skip-meta  default-skip-keys}
     :as opts}]
   (let [roots  (map absolute-file paths)
         ;; Scan the directories and build a dependency tracking map
@@ -66,12 +70,17 @@
         ;; Extract the namespaces in correct topological order
         all-nss  (get tracker ::tns-track/load)
         _ (doseq [n all-nss] (require n :reload))
-        ns-focus (or ns-focus
-                     (seq (find-focus-nss focus-meta all-nss))
+        ns-focus (or (some->> (not-empty var-focus)
+                              (map (comp symbol namespace)))
+                     (not-empty ns-focus)
+                     (seq (filter-namespaces focus-meta all-nss))
                      (map #(-> % meta :ns ns-name symbol)
                           (focused-vars focus-meta)))
         ns-skip  (when (empty? ns-focus)
-                   (or ns-skip (find-skip-nss skip-meta all-nss)))
+                   (or (some->> (not-empty var-skip)
+                                (map (comp symbol namespace)))
+                       (not-empty ns-skip)
+                       (filter-namespaces skip-meta all-nss)))
         nss  (cond->> all-nss
                       (seq ns-focus)
                       (keep (let [ns-focus (set ns-focus)]
@@ -82,50 +91,56 @@
                       (keep (let [ns-skip (set ns-skip)]
                               #(if (not (contains? ns-skip %))
                                  %
-                                 (println "Skipping Namespace:" %)))))]
+                                 (println "Skipping Namespace:" %))))
+                      true doall)]
     (doseq [n nss] (strip-ns! n opts))
-    (if fail-fast
+    (if fail-fast?
       (let [orig-report clojure.test/report]
-        (binding [ctest/report (fn [{:keys [type] :as rep}]
+        (binding [t/report (fn [{:keys [type] :as rep}]
                                  (orig-report rep)
                                  (when (contains? fail-fast-types type)
                                    (System/exit -1)))]
-          (apply ctest/run-tests nss)))
-      (apply ctest/run-tests nss))))
+          (apply t/run-tests nss)))
+      (apply t/run-tests nss))))
 
-(def cli-options
-  [[nil "--paths PATHS" "Directories to scan (comma-separated)"
-    :default ["test"]
-    :parse-fn comma-split]
+;;;;;;
+(s/def ::paths      (s/coll-of string? :kind vector?))
+(s/def ::fail-fast? boolean?)
+(s/def ::focus-meta (s/coll-of keyword? :kind set?))
+(s/def ::skip-meta  (s/coll-of keyword? :kind set?))
+(s/def ::ns-focus   (s/coll-of symbol?  :kind set?))
+(s/def ::ns-skip    (s/coll-of symbol?  :kind set?))
+(s/def ::var-focus  (s/coll-of qualified-symbol? :kind set?))
+(s/def ::var-skip   (s/coll-of qualified-symbol? :kind set?))
 
-   [nil "--ns-focus NAMESPACES" "Namespaces to focus on (comma-separated)"
-    :parse-fn (comp (partial map symbol) comma-split)]
+(s/def ::config
+  (s/keys :req []
+          :opt [::paths
+                ::fail-fast?
+                ::focus-meta
+                ::skip-meta
+                ::ns-focus
+                ::ns-skip
+                ::var-focus
+                ::var-skip]))
 
-   [nil "--focus-meta FOCUS_META" "The metadata to look for when focusing (applicable per namespace)"
-    :default default-focus-meta
-    :parse-fn keyword]
-
-   [nil "--skip-meta SKIP_META" "The metadata to look for when skipping"
-    :default default-skip-meta
-    :parse-fn keyword]
-
-   ;; boolean options (defaulting to nil)
-   [nil "--fail-fast"]
-   ["-h" "--help"]])
+(defn read-config [^String s]
+  (when-some [f (some-> s io/file)]
+    (when (.exists f)
+      (with-open [rdr (PushbackReader. (io/reader f))]
+        (edn/read rdr)))))
 
 (defn -main [& args]
-  (let [{:keys [options errors summary]} (cli/parse-opts args cli-options)]
-    (cond
-      errors
-      (do
-        (run! println errors)
-        (println summary))
+  (let [options (or (read-config (first args))
+                    (read-config "tests.edn")
+                    (read-config "fudje.edn")
+                    (println "No config file-path provided, and no 'tests.edn or 'fudje.edn' found - proceeding with default options...")
+                    {})]
+    ;; validate config
+    (when-some [errors (s/explain-data ::config options)]
+      (throw (ex-info "Invalid config!" errors)))
 
-      (:help options)
-      (println summary)
-
-      :else
-      (let [{:keys [fail error]} (time (run-tests options))]
-        (when (or (pos? fail)
-                  (pos? error))
-          (System/exit -1))))))
+    (let [{:keys [fail error]} (time (run-tests options))]
+      (when (or (pos? fail)
+                (pos? error))
+        (System/exit -1)))))

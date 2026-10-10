@@ -1,0 +1,10 @@
+#:fudje.runner{:paths ["test/clojure"]
+               :fail-fast?  false
+               :focus-meta #{:focus}
+               :skip-meta  #{:skip}
+ #_#_ :ns-focus  #{}
+ #_#_ :ns-skip   #{fudje.util-test}
+ #_#_ :var-focus #{fudje.util-test/find-subset-tests
+                   fudje.util-test/find-subset-in-any-order-tests}
+ #_#_ :var-skip  #{fudje.core-test/mocking-tests}
+ }

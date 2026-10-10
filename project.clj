@@ -4,7 +4,6 @@
   :license {:name "Eclipse Public License"
             :url "http://www.eclipse.org/legal/epl-v10.html"}
   :dependencies [[org.clojure/clojure "1.12.5"]
-                 [org.clojure/tools.cli "1.4.256"]
                  [org.clojure/tools.namespace "1.5.1"]
                  [org.clojure/math.combinatorics "0.3.2"  :exclusions [org.clojure]]] ;; avoid  pulling  clj 1.4
   ;:aot [fudje/runner]

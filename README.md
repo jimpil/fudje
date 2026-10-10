@@ -73,6 +73,41 @@ expected: [1]
 
 Please consult the [intro](https://github.com/jimpil/fudje/blob/master/doc/intro.md) for a more comprehensive demo.
 
+## Runner  
+
+Version `0.10.0` introduced a (rudimentary) test-runner intended to be used with the Clojure cli tool - 
+e.g. `clojure -M:test` where the `:test` alias includes `:main ["-m" "fudje.runner/-main"]`. 
+It is config driven, and it essentially wraps (and patches where necessary) `clojure.test/run-tests`.
+
+### Config 
+
+The location of the config file can be explicitly provided as the first (and only) argument to `fudje.runner/-main`, 
+otherwise it will be looked up as `"fudje.edn"` or `"tests.edn"` (i.e. root directory). Assuming it is found, it must 
+look something like this:
+
+```clj
+#:fudje.runner
+{:paths      [...]       ;; where to look for tests (optional - defaults to ["test"])
+ :fail-fast? true|false  ;; whether to exit with non-zero code on the first error/failure (optional - defaults to false)
+ :focus-meta #{...}      ;; metadata keys to look for when focusing (optional - defaults to #{:focus})
+ :skip-meta  #{...}      ;; metadata keys to look for when skipping (optional - defaults to #{:skip})
+ :var-focus  #{...}      ;; vars (qualified-symbols) to focus on (optional) 
+ :var-skip   #{...}      ;; vars (qualified-symbols) to skip - applicable only in-absence of :var-focus (optional) 
+ :ns-focus   #{...}      ;; namespaces (symbols) to focus on - applicable ony in absence of :var-focus (optional) 
+ :ns-skip    #{...}      ;; namespaces (symbols) to skip - applicable only in-absence of :ns-focus/:var-focus/:var-skip (optional) 
+ }
+```
+Instead of declaring vars/namespaces to focus/skip in the config, you can also tag them with the right metadata 
+(per `:focus-meta` & `:skip-meta`) straight in the code. For example, the following is perfectly valid:
+
+```
+(ns ^:focus my.app ...)
+
+(deftest ^:skip foo ...) ;; will NOT run
+(deftest bar ...)        ;; will run
+(deftest baz ...)        ;; will run 
+```
+
 ## Requirements
 
 Fudje has been tested against Clojure versions 1.5.1, 1.6, 1.7 and 1.8, but should work with earlier versions as well (possibly down to 1.2). The oldest JDK you can use is 1.6. 
