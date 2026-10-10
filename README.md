@@ -1,7 +1,7 @@
 # fudje
 
-<p align="center">
-  <img src="https://www.bbcgoodfood.com/sites/default/files/styles/bbcgf_recipe/public/member-recipes/vanilla_fudge.jpg"/>
+<p style="text-align: center;">
+  <img src="https://www.bbcgoodfood.com/sites/default/files/styles/bbcgf_recipe/public/member-recipes/vanilla_fudge.jpg" alt="fudge-image"/>
 </p>
 
 ## What
