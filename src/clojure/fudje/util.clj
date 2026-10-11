@@ -1,7 +1,8 @@
 (ns fudje.util
   (:require [fudje.data :as data]
+            [fudje.proto]
             [clojure.math.combinatorics :as combi])
-  (:import [fudje IChecker]))
+  (:import [fudje.proto IChecker]))
 
 (defn throwable? [x]
   (instance? Throwable x))

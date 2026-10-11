@@ -5,7 +5,5 @@
         org.clojure/math.combinatorics {:mvn/version "0.3.2"
                                         :exclusions [org.clojure/clojure]}}
  :aliases
- {:compile-java {:extra-deps {org.clojure/tools.build {:mvn/version "0.10.6"}}
-                 :main-opts ["-m" "clojure.tools.build.api" "javac"]}
-  :runner {:main-opts ["-m" "fudje.runner"]}
+ {:runner {:main-opts ["-m" "fudje.runner"]}
   :test   {:extra-paths ["test/clojure"]}}}

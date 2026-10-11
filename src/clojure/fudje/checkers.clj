@@ -2,9 +2,10 @@
   (:require [fudje
              [util :as ut]
              [data :as data]]
-            [clojure.set :as set])
-  (:import [java.io Writer]
-           [fudje IChecker]))
+            [clojure.set :as set]
+            [fudje.proto])
+  (:import [fudje.proto IChecker]
+           [java.io Writer]))
 
 (defonce shapes #{:atom :sequential :map :set})
 
