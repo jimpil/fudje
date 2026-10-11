@@ -169,7 +169,7 @@
     shapes)
 
   Object
-  (equals [this o]
+  (equals [_ o]
     (instance? AnythingChecker o))
 
   IChecker

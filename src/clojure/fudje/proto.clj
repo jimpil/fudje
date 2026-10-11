@@ -1,3 +1,3 @@
 (ns fudje.proto)
 
-(definterface IChecker)
+(definterface IChecker) ;; marker interface
