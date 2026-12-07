@@ -54,25 +54,57 @@
            symbol
            (ns-unmap ns-sym)))))
 
+(def current-context (volatile! []))
+
+(defn- print-new-contexts! []
+  (let [new-ctx  (vec (reverse t/*testing-contexts*))
+        prev-ctx @current-context]
+    (when (not= new-ctx prev-ctx)
+      ;; Find how many outer levels haven't changed
+      (let [common-depth (count (take-while true? (map = prev-ctx new-ctx)))]
+        (vreset! current-context new-ctx)
+        (t/with-test-out
+          (doseq [depth (range common-depth (count new-ctx))
+                  :let [indent (apply str (repeat (inc depth) "  "))]]
+            (println (str indent (nth new-ctx depth)))))))))
+
 (defmethod t/report :begin-test-ns
   [{:keys [ns]}]
   (t/with-test-out
+    (println)
     (println (str ns))))
 
 (defmethod t/report :begin-test-var
   [{:keys [var]}]
+  (vswap! current-context empty)
   (let [var-meta (meta var)]
     (t/with-test-out
       (println \space (:name var-meta)))))
 
-(defonce print-current-context
-  (memoize (fn [_ ctx] (println "   " ctx))))
-
 (defmethod t/report :pass
   [_]
-  (when-some [ctx (first t/*testing-contexts*)]
-    (t/with-test-out
-      (print-current-context (first t/*testing-vars*) ctx))))
+  (t/inc-report-counter :pass)
+  (print-new-contexts!))
+
+(def ^:dynamic *fail-fast?* false)
+(defonce default-fail  (get-method t/report :fail))
+(defonce default-error (get-method t/report :error))
+
+(defmethod t/report :error
+  [m]
+  (print-new-contexts!)
+  (default-error m)
+  (and *fail-fast?*
+       (contains? fail-fast-types :error)
+       (System/exit -1)))
+
+(defmethod t/report :fail
+  [m]
+  (print-new-contexts!)
+  (default-fail m)
+  (and *fail-fast?*
+       (contains? fail-fast-types :fail)
+       (System/exit -1)))
 
 (defn- run-tests
   "Essentially a wrapper around `clojure.test/run-tests`,
@@ -114,12 +146,8 @@
                       true doall)]
     (doseq [n nss] (strip-ns! n opts))
     (if fail-fast?
-      (let [orig-report clojure.test/report]
-        (binding [t/report (fn [{:keys [type] :as rep}]
-                                 (orig-report rep)
-                                 (when (contains? fail-fast-types type)
-                                   (System/exit -1)))]
-          (apply t/run-tests nss)))
+      (binding [*fail-fast?* true]
+        (apply t/run-tests nss))
       (apply t/run-tests nss))))
 
 ;;;;;;
