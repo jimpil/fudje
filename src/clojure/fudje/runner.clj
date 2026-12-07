@@ -54,6 +54,26 @@
            symbol
            (ns-unmap ns-sym)))))
 
+(defmethod t/report :begin-test-ns
+  [{:keys [ns]}]
+  (t/with-test-out
+    (println (str ns))))
+
+(defmethod t/report :begin-test-var
+  [{:keys [var]}]
+  (let [var-meta (meta var)]
+    (t/with-test-out
+      (println \space (:name var-meta)))))
+
+(defonce print-current-context
+  (memoize (fn [_ ctx] (println "   " ctx))))
+
+(defmethod t/report :pass
+  [_]
+  (when-some [ctx (first t/*testing-contexts*)]
+    (t/with-test-out
+      (print-current-context (first t/*testing-vars*) ctx))))
+
 (defn- run-tests
   "Essentially a wrapper around `clojure.test/run-tests`,
    which respects all the supported options."
@@ -136,10 +156,9 @@
                     (println "No config file-path provided, and no 'tests.edn or 'fudje.edn' found - proceeding with default options...")
                     {})]
     ;; validate config
-    (when-some [errors (s/explain-data ::config options)]
-      (throw (ex-info "Invalid config!" errors)))
-
-    (let [{:keys [fail error]} (time (run-tests options))]
-      (when (or (pos? fail)
-                (pos? error))
-        (System/exit -1)))))
+    (if-some [errors (s/explain-data ::config options)]
+      (throw (ex-info "Invalid config!" errors))
+      (let [{:keys [fail error]} (time (run-tests options))]
+        (when (or (pos? fail)
+                  (pos? error))
+          (System/exit -1))))))

@@ -45,7 +45,7 @@
           (when (->> p
                      (data/diff seq-content)
                      first
-                     nil?) ;; walk their diffs looking for an empty first element (succesful diff)
+                     nil?) ;; walk their diffs looking for an empty first element (successful diff)
             p))
         seq-other-partitions))
 
