@@ -55,6 +55,8 @@
            (ns-unmap ns-sym)))))
 
 (def current-context (volatile! []))
+(def var-timings (volatile! {}))
+(def ns-timings (volatile! {}))
 
 (defn- print-new-contexts! []
   (let [new-ctx  (vec (reverse t/*testing-contexts*))
@@ -70,16 +72,27 @@
 
 (defmethod t/report :begin-test-ns
   [{:keys [ns]}]
-  (t/with-test-out
-    (println)
-    (println (str ns))))
+  (let [ns-str (str ns)]
+    (t/with-test-out
+      (println)
+      (println ns-str))
+    (vswap! ns-timings assoc-in [ns-str :start] (System/nanoTime))))
+
+(defmethod t/report :end-test-ns
+  [{:keys [ns]}]
+  (vswap! ns-timings assoc-in [(str ns) :end] (System/nanoTime)))
 
 (defmethod t/report :begin-test-var
   [{:keys [var]}]
-  (vswap! current-context empty)
   (let [var-meta (meta var)]
     (t/with-test-out
-      (println \space (:name var-meta)))))
+      (println \space (:name var-meta)))
+    (vswap! current-context empty)
+    (vswap! var-timings assoc-in [var :start] (System/nanoTime))))
+
+(defmethod t/report :end-test-var
+  [{:keys [var]}]
+  (vswap! var-timings assoc-in [var :end] (System/nanoTime)))
 
 (defmethod t/report :pass
   [_]
@@ -177,6 +190,23 @@
       (with-open [rdr (PushbackReader. (io/reader f))]
         (edn/read rdr)))))
 
+(defn- timing* [{:keys [start end]}] (- end start))
+
+(defn print-slowest
+  [n]
+  (let [slow-nss  (->> (update-vals @ns-timings timing*) (sort-by val >) (take n))
+        slow-vars (->> (update-vals @var-timings timing*) (sort-by val >) (take n))]
+    (when (seq slow-nss)
+      (println)
+      (println "Top" n "slowest Namespaces:")
+      (doseq [[ns-str nanos] slow-nss]
+        (println ns-str \- (long (/ nanos 1000000)) "ms"))
+      (when (seq slow-vars)
+        (println)
+        (println "Top" n "slowest Vars:")
+        (doseq [[v nanos] slow-vars]
+          (println v \- (long (/ nanos 1000000)) "ms"))))))
+
 (defn -main [& args]
   (let [options (or (read-config (first args))
                     (read-config "tests.edn")
@@ -187,6 +217,7 @@
     (if-some [errors (s/explain-data ::config options)]
       (throw (ex-info "Invalid config!" errors))
       (let [{:keys [fail error]} (time (run-tests options))]
+        (print-slowest 5)
         (when (or (pos? fail)
                   (pos? error))
           (System/exit -1))))))
