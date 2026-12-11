@@ -67,8 +67,8 @@
         (vreset! current-context new-ctx)
         (t/with-test-out
           (doseq [^long depth (range common-depth (count new-ctx))
-                  :let [indent (apply str (repeat (unchecked-inc depth) "  "))]]
-            (println (str indent (nth new-ctx depth)))))))))
+                  :let [indent (.repeat "  " (unchecked-inc depth))]]
+            (println (.concat indent (nth new-ctx depth)))))))))
 
 (defmethod t/report :begin-test-ns
   [{:keys [ns]}]
@@ -191,7 +191,7 @@
       (with-open [rdr (PushbackReader. (io/reader f))]
         (edn/read rdr)))))
 
-(defn- timing* [{:keys [start end]}] (- end start))
+(defn- timing* [{:keys [^long start ^long end]}] (unchecked-subtract end start))
 
 (defn print-slowest
   [n]
