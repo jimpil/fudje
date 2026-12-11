@@ -66,8 +66,8 @@
       (let [common-depth (count (take-while true? (map = prev-ctx new-ctx)))]
         (vreset! current-context new-ctx)
         (t/with-test-out
-          (doseq [depth (range common-depth (count new-ctx))
-                  :let [indent (apply str (repeat (inc depth) "  "))]]
+          (doseq [^long depth (range common-depth (count new-ctx))
+                  :let [indent (apply str (repeat (unchecked-inc depth) "  "))]]
             (println (str indent (nth new-ctx depth)))))))))
 
 (defmethod t/report :begin-test-ns
@@ -201,12 +201,12 @@
       (println)
       (println "Top" n "slowest Namespaces:")
       (doseq [[ns-str nanos] slow-nss]
-        (println ns-str \- (long (/ nanos 1000000)) "ms"))
+        (println ns-str \- (quot nanos 1000000) "ms"))
       (when (seq slow-vars)
         (println)
         (println "Top" n "slowest Vars:")
         (doseq [[v nanos] slow-vars]
-          (println v \- (long (/ nanos 1000000)) "ms"))))))
+          (println v \- (quot nanos 1000000) "ms"))))))
 
 (defn -main [& args]
   (let [options (or (read-config (first args))
