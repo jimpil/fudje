@@ -72,7 +72,7 @@
 
 (defmethod t/report :begin-test-ns
   [{:keys [ns]}]
-  (let [ns-str (str ns)]
+  (let [ns-str (name (ns-name ns))]
     (t/with-test-out
       (println)
       (println ns-str))
@@ -80,7 +80,8 @@
 
 (defmethod t/report :end-test-ns
   [{:keys [ns]}]
-  (vswap! ns-timings assoc-in [(str ns) :end] (System/nanoTime)))
+  (let [ns-str (name (ns-name ns))]
+    (vswap! ns-timings assoc-in [ns-str :end] (System/nanoTime))))
 
 (defmethod t/report :begin-test-var
   [{:keys [var]}]
