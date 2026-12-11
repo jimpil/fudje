@@ -1,4 +1,5 @@
 #:fudje.runner{:paths ["test/clojure"]
+;;               :watch-paths ["src/clojure" "test/clojure"]
 ;;               :fail-fast?  false
 ;;               :focus-meta #{:focus}
 ;;               :skip-meta  #{:skip}

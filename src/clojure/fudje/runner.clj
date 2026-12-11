@@ -4,7 +4,8 @@
             [clojure.spec.alpha :as s]
             [clojure.test :as t]
             [clojure.tools.namespace.dir :as tns-dir]
-            [clojure.tools.namespace.track :as tns-track])
+            [clojure.tools.namespace.track :as tns-track]
+            [fudje.watch :as watch])
   (:gen-class)
   (:import [java.io PushbackReader]))
 
@@ -134,7 +135,11 @@
                     (tns-dir/scan-dirs roots))
         ;; Extract the namespaces in correct topological order
         all-nss  (get tracker ::tns-track/load)
-        _ (doseq [n all-nss] (require n :reload))
+        _ (doseq [n all-nss]
+            ;; destroys the old Namespace object, otherwise the watcher
+            ;; won't detect metadata changes (e.g. :focus/:skip)
+            (remove-ns n)
+            (require n :reload))
         ns-focus (or (some->> (not-empty var-focus)
                               (map (comp symbol namespace)))
                      (not-empty ns-focus)
@@ -165,7 +170,8 @@
       (apply t/run-tests nss))))
 
 ;;;;;;
-(s/def ::paths      (s/coll-of string? :kind vector?))
+(s/def ::paths       (s/coll-of string? :kind vector?))
+(s/def ::watch-paths (s/coll-of string? :kind vector?))
 (s/def ::fail-fast? boolean?)
 (s/def ::focus-meta (s/coll-of keyword? :kind set?))
 (s/def ::skip-meta  (s/coll-of keyword? :kind set?))
@@ -183,7 +189,8 @@
                 ::ns-focus
                 ::ns-skip
                 ::var-focus
-                ::var-skip]))
+                ::var-skip
+                ::watch-paths]))
 
 (defn read-config [^String s]
   (when-some [f (some-> s io/file)]
@@ -217,8 +224,30 @@
     ;; validate config
     (if-some [errors (s/explain-data ::config options)]
       (throw (ex-info "Invalid config!" errors))
-      (let [{:keys [fail error]} (time (run-tests options))]
-        (print-slowest 5)
-        (when (or (pos? fail)
-                  (pos? error))
-          (System/exit -1))))))
+      (if-some [watch-paths (::watch-paths options)]
+        ;; watcher code-path
+        (let [done     (promise)
+              stop-fns (doall
+                         (for [wp watch-paths]
+                           (watch/start! wp
+                                         (fn [events]
+                                            (doseq [e events] (prn e))
+                                           (run-tests options))
+                                         500)))]
+          (-> (Runtime/getRuntime)
+              (.addShutdownHook
+                (Thread. ^Runnable (fn []
+                                     (println "\nStopping watcher(s)...")
+                                     (doseq [stop stop-fns] (stop))
+                                     (deliver done true)))))
+          (println "Watching" (pr-str watch-paths) "for .clj/.cljc changes.")
+          (println "Press Ctrl+C to exit.")
+          @done
+          (shutdown-agents))
+        ;; typical runner path
+        (let [{:keys [fail error]} (time (run-tests options))]
+          (print-slowest 5)
+          (shutdown-agents)
+          (when (or (pos? fail)
+                    (pos? error))
+            (System/exit -1)))))))
