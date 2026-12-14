@@ -124,7 +124,7 @@
 (defn- run-tests
   "Essentially a wrapper around `clojure.test/run-tests`,
    which respects all the supported options."
-  [{::keys [focus-meta skip-meta paths fail-fast? ns-focus ns-skip var-focus var-skip watching?]
+  [{::keys [focus-meta skip-meta paths fail-fast? ns-focus ns-skip var-focus var-skip require!]
     :or {paths      default-test-paths
          focus-meta default-focus-keys
          skip-meta  default-skip-keys}
@@ -135,11 +135,6 @@
                     (tns-dir/scan-dirs roots))
         ;; Extract the namespaces in correct topological order
         all-nss  (get tracker ::tns-track/load)
-        require! (cond-> #(require % :reload)
-                         watching?
-                         ;; destroys the old Namespace object, otherwise the watcher
-                         ;; won't detect metadata changes (e.g. :focus/:skip)
-                         (comp #(doto % remove-ns)))
         _ (doseq [n all-nss] (require! n))
         ns-focus (or (some->> (not-empty var-focus)
                               (map (comp symbol namespace)))
@@ -200,7 +195,7 @@
         (edn/read rdr)))))
 
 (defn- timing*
-  [{:keys [^long start ^long end]}]
+  ^long [{:keys [^long start ^long end]}]
   (unchecked-subtract end start))
 
 (defn print-slowest
@@ -218,6 +213,8 @@
         (doseq [[v nanos] slow-vars]
           (println v \- (float (/ nanos 1000000)) "ms"))))))
 
+(defn require-reload [sym] (require sym :reload))
+
 (defn -main [& args]
   (let [options (or (read-config (first args))
                     (read-config "tests.edn")
@@ -229,7 +226,7 @@
       (throw (ex-info "Invalid config!" errors))
       (if-some [watch-paths (not-empty (::watch-paths options))]
         ;; watcher code-path
-        (let [options (assoc options ::watching? true)
+        (let [options  (assoc options ::require! (comp require-reload #(doto % remove-ns)))
               done     (promise)
               stop-fns (doall
                          (for [wp watch-paths]
@@ -249,7 +246,7 @@
           @done
           (shutdown-agents))
         ;; typical runner path
-        (let [options (assoc options ::watching? false)
+        (let [options (assoc options ::require! require-reload)
               {:keys [fail error]} (time (run-tests options))]
           (print-slowest 5)
           (shutdown-agents)
