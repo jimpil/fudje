@@ -101,7 +101,7 @@
   (t/inc-report-counter :pass)
   (print-new-contexts!))
 
-(def ^:dynamic *fail-fast?* false)
+(def ^:dynamic  *fail-fast?* false)
 (defonce default-fail  (get-method t/report :fail))
 (defonce default-error (get-method t/report :error))
 
@@ -124,7 +124,7 @@
 (defn- run-tests
   "Essentially a wrapper around `clojure.test/run-tests`,
    which respects all the supported options."
-  [{::keys [focus-meta skip-meta paths fail-fast? ns-focus ns-skip var-focus var-skip]
+  [{::keys [focus-meta skip-meta paths fail-fast? ns-focus ns-skip var-focus var-skip watching?]
     :or {paths      default-test-paths
          focus-meta default-focus-keys
          skip-meta  default-skip-keys}
@@ -136,9 +136,10 @@
         ;; Extract the namespaces in correct topological order
         all-nss  (get tracker ::tns-track/load)
         _ (doseq [n all-nss]
-            ;; destroys the old Namespace object, otherwise the watcher
-            ;; won't detect metadata changes (e.g. :focus/:skip)
-            (remove-ns n)
+            (when watching?
+              ;; destroys the old Namespace object, otherwise the watcher
+              ;; won't detect metadata changes (e.g. :focus/:skip)
+              (remove-ns n))
             (require n :reload))
         ns-focus (or (some->> (not-empty var-focus)
                               (map (comp symbol namespace)))
@@ -198,7 +199,9 @@
       (with-open [rdr (PushbackReader. (io/reader f))]
         (edn/read rdr)))))
 
-(defn- timing* [{:keys [^long start ^long end]}] (unchecked-subtract end start))
+(defn- timing*
+  [{:keys [^long start ^long end]}]
+  (unchecked-subtract end start))
 
 (defn print-slowest
   [n]
@@ -206,14 +209,14 @@
         slow-vars (->> (update-vals @var-timings timing*) (sort-by val >) (take n))]
     (when (seq slow-nss)
       (println)
-      (println "Top" n "slowest Namespaces:")
+      (println "Top" (count slow-nss) "slowest Namespaces:")
       (doseq [[ns-str nanos] slow-nss]
-        (println ns-str \- (quot nanos 1000000) "ms"))
+        (println ns-str \- (float (/ nanos 1000000)) "ms"))
       (when (seq slow-vars)
         (println)
-        (println "Top" n "slowest Vars:")
+        (println "Top" (count slow-vars) "slowest Vars:")
         (doseq [[v nanos] slow-vars]
-          (println v \- (quot nanos 1000000) "ms"))))))
+          (println v \- (float (/ nanos 1000000)) "ms"))))))
 
 (defn -main [& args]
   (let [options (or (read-config (first args))
@@ -224,16 +227,17 @@
     ;; validate config
     (if-some [errors (s/explain-data ::config options)]
       (throw (ex-info "Invalid config!" errors))
-      (if-some [watch-paths (::watch-paths options)]
+      (if-some [watch-paths (not-empty (::watch-paths options))]
         ;; watcher code-path
-        (let [done     (promise)
+        (let [options (assoc options ::watching? true)
+              done     (promise)
               stop-fns (doall
                          (for [wp watch-paths]
                            (watch/start! wp
                                          (fn [events]
-                                            (doseq [e events] (prn e))
+                                            ;; (doseq [e events] (prn e))
                                            (run-tests options))
-                                         500)))]
+                                         1000)))]
           (-> (Runtime/getRuntime)
               (.addShutdownHook
                 (Thread. ^Runnable (fn []
@@ -245,7 +249,8 @@
           @done
           (shutdown-agents))
         ;; typical runner path
-        (let [{:keys [fail error]} (time (run-tests options))]
+        (let [options (assoc options ::watching? false)
+              {:keys [fail error]} (time (run-tests options))]
           (print-slowest 5)
           (shutdown-agents)
           (when (or (pos? fail)

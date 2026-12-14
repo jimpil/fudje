@@ -44,7 +44,8 @@
            FileVisitResult/CONTINUE)))))
   )
 
-(defn- make-debouncer [on-events ^long debounce-ms]
+(defn- debouncer*
+  [on-events ^long debounce-ms]
   (let [scheduler (Executors/newSingleThreadScheduledExecutor)
         state     (atom {:pending {} :gen 0})
         flush!    (fn [expected-gen]
@@ -74,7 +75,7 @@
   "Recursively watches `dir-path` for `.clj` file changes and calls `on-events`
    with a seq of deduplicated event maps after `debounce-ms` of quiet time."
   ([dir-path on-events]
-   (start! dir-path on-events 150))
+   (start! dir-path on-events 500))
   ([dir-path on-events debounce-ms]
    (let [watcher   (.newWatchService (FileSystems/getDefault))
          root-file (io/file dir-path)
@@ -83,7 +84,7 @@
                      (throw
                        (IllegalArgumentException. "Directory doesn't exist!")))
          key->dir  (atom {})
-         {:keys [push! stop!]} (make-debouncer on-events debounce-ms)]
+         {:keys [push! stop!]} (debouncer* on-events debounce-ms)]
      (register-tree! root-path watcher key->dir)
      (let [worker (future
                     (try
@@ -122,9 +123,7 @@
 
 (comment
   (def stop-watch
-    (start! "src/clojure"
-            (fn [events] (doseq [e events] (prn e)))
-            200))
+    (start! "src/clojure" (fn [events] (doseq [e events] (prn e)))))
 
   (stop-watch)
 
