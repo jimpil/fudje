@@ -135,12 +135,12 @@
                     (tns-dir/scan-dirs roots))
         ;; Extract the namespaces in correct topological order
         all-nss  (get tracker ::tns-track/load)
-        _ (doseq [n all-nss]
-            (when watching?
-              ;; destroys the old Namespace object, otherwise the watcher
-              ;; won't detect metadata changes (e.g. :focus/:skip)
-              (remove-ns n))
-            (require n :reload))
+        require! (cond-> #(require % :reload)
+                         watching?
+                         ;; destroys the old Namespace object, otherwise the watcher
+                         ;; won't detect metadata changes (e.g. :focus/:skip)
+                         (comp #(doto % remove-ns)))
+        _ (doseq [n all-nss] (require! n))
         ns-focus (or (some->> (not-empty var-focus)
                               (map (comp symbol namespace)))
                      (not-empty ns-focus)
